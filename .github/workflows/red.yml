@@ -1,5 +1,5 @@
 name: Red Gate
-on: pull_request_target
+on: pull_request
 jobs:
   gate:
     name: trial gate

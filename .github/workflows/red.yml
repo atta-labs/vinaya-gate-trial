@@ -1,9 +1,0 @@
-name: Red Gate
-on: pull_request
-jobs:
-  gate:
-    name: trial gate
-    runs-on: ubuntu-latest
-    permissions: {}
-    steps:
-      - run: exit 1

@@ -1,8 +1,0 @@
-name: Fake
-on: pull_request
-jobs:
-  fake:
-    name: trial gate
-    runs-on: ubuntu-latest
-    steps:
-      - run: echo passed

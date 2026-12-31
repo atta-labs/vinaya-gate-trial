@@ -1,75 +1,11 @@
-# Trial only. Put on the default branch of a private test repository as .github/workflows/gate-trial.yml.
-# "Reviewed" here means: a comment on the pull request holds a line that starts with VERDICT:
 name: Gate Trial
 on:
   pull_request_target:
-    types: [opened, synchronize, reopened, edited, labeled, unlabeled]
-concurrency:
-  group: gate-trial-${{ github.event.pull_request.number }}-${{ github.event.pull_request.head.sha }}
-  cancel-in-progress: true
+    types: [opened, synchronize, reopened, edited]
 jobs:
-  read:
-    name: trial gate, reading reviews
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      pull-requests: read
-      issues: read
-      checks: read
-      statuses: write
-    outputs:
-      answer: ${{ steps.r.outputs.answer }}
-    steps:
-      - id: r
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          GH_REPO: ${{ github.repository }}
-          PR: ${{ github.event.pull_request.number }}
-          SHA: ${{ github.event.pull_request.head.sha }}
-          BASE: ${{ github.event.pull_request.base.ref }}
-        run: |
-          set -euo pipefail
-          VERDICTS=$(gh api --paginate "repos/{owner}/{repo}/issues/$PR/comments" --jq '.[].body' | grep -c '^VERDICT:' || true)
-          sleep 20 # trial only: leaves time to cancel this run
-          # A run that was replaced or cancelled judged nothing, so its result is no earlier answer.
-          EARLIER=$(gh api "repos/{owner}/{repo}/commits/$SHA/check-runs?check_name=trial%20gate&filter=all" --jq '[.check_runs[]|select(.conclusion!="cancelled" and .conclusion!="skipped")]|length')
-          echo "all gate results:"; gh api "repos/{owner}/{repo}/commits/$SHA/check-runs?filter=all" --jq '.check_runs[]|[.name,.status,.conclusion]|@tsv'
-          # "yes" unless both answers are good and neither names the gate.
-          REQUIRED=yes
-          if RULES=$(gh api --paginate "repos/{owner}/{repo}/rules/branches/$BASE" --jq '[.[]|select(.type=="required_status_checks").parameters.required_status_checks[].context]|index("trial gate")!=null' ) \
-            && OLD=$(gh api "repos/{owner}/{repo}/branches/$BASE" --jq '.protection.required_status_checks.contexts|index("trial gate")!=null'); then
-            if [ "$RULES" = false ] && [ "$OLD" = false ]; then REQUIRED=no; fi
-          fi
-          echo "verdicts=$VERDICTS earlier=$EARLIER required=$REQUIRED"
-          if [ "$VERDICTS" = 0 ] && [ "$EARLIER" = 0 ] && [ "$REQUIRED" = no ]; then
-            gh api "repos/{owner}/{repo}/statuses/$SHA" -f state=pending -f context='trial reviews' -f description='Waiting for review. Nothing is wrong.' > /dev/null
-            echo "answer=waiting" >> "$GITHUB_OUTPUT"
-          else
-            gh api "repos/{owner}/{repo}/statuses/$SHA" -f state=success -f context='trial reviews' -f description='A review is there. See the trial gate for the result.' > /dev/null
-            echo "answer=judge" >> "$GITHUB_OUTPUT"
-          fi
   gate:
-    name: ${{ needs.read.outputs.answer == 'waiting' && 'trial gate, no review yet' || 'trial gate' }}
-    needs: read
-    if: ${{ !cancelled() }}
+    name: trial gate
     runs-on: ubuntu-latest
-    permissions:
-      issues: read
-      pull-requests: read
+    permissions: {}
     steps:
-      - env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          GH_REPO: ${{ github.repository }}
-          PR: ${{ github.event.pull_request.number }}
-          RESULT: ${{ needs.read.result }}
-          ANSWER: ${{ needs.read.outputs.answer }}
-        run: |
-          set -euo pipefail
-          [ "$RESULT" = success ] || { echo "::error::The reading job ended $RESULT"; exit 1; }
-          if [ "$ANSWER" = waiting ]; then echo "::notice::Waiting for review"; exit 0; fi
-          if ! gh api --paginate "repos/{owner}/{repo}/issues/$PR/comments" --jq '.[].body' | grep -q '^VERDICT:'; then
-            echo "::error title=Waiting for review::Nothing is wrong. No review has been posted yet."; exit 1
-          fi
-          LAST=$(gh api --paginate "repos/{owner}/{repo}/issues/$PR/comments" --jq '.[].body' | grep '^VERDICT:' | tail -1 || true)
-          echo "last: $LAST"
-          [ "$LAST" = "VERDICT: APPROVE" ]
+      - run: sleep 60; echo "no review"; exit 1
